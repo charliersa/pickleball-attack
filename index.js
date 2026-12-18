@@ -267,6 +267,12 @@ function priceOf(c) {
 }
 
 // ---------- Flex Message ----------
+// 名單卡「指令」列：依這場的場地列出要打的數字（打字接龍會配到建議程度最接近的場地）
+function commandText(courts) {
+  const nums = courts.map((cd) => `「${(Number(String(cd.level || '').match(/\d+(\.\d+)?/)?.[0]) || 0).toFixed(1)}」報 ${cd.no}號場`);
+  return `群組輸入${nums.join('、')}\n輸入「取消報名」取消，會員輸入「請假」`;
+}
+
 function infoRow(label, value) {
   return {
     type: 'box',
@@ -327,6 +333,7 @@ function buildChainFlex(c, id, members) {
           infoRow('地點', c.place),
           infoRow('單次', `${priceOf(c)} 元／人`),
           ...(c.note ? [infoRow('備註', c.note)] : []),
+          infoRow('指令', commandText(courts)),
           ...rows,
         ],
       },
@@ -371,7 +378,6 @@ function buildChainFlex(c, id, members) {
               },
             ],
           },
-          { type: 'text', text: '💬 群組輸入「3.0」「2.0」接龍，「取消報名」「請假」取消', size: 'xxs', color: '#aaaaaa', align: 'center', wrap: true },
         ],
       },
     },
