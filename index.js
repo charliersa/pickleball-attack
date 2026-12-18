@@ -30,6 +30,7 @@ let applications = {}; // 會員申請 pkclub/applications/{會員key}: { name, 
 let applyForm = { day: 'sun', plan: '季繳', court: null }; // 申請表單目前的選擇
 let createDay = 'sun'; // 開團表單目前的時段
 let selCourt = null;  // 報名頁目前查看的場地
+let linkCourt = null; // 連結帶的 &c=場地（LINE 歡迎卡片的 3.0／2.0 報名按鈕），開啟時直接選這面場
 let unsubChain = null;
 let form = null;      // 報名表內容（自己與朋友各選哪面場）
 let formKey = null;   // 上次從資料庫同步表單時，我的報名內容
@@ -57,6 +58,7 @@ function el(tag, cls, ...children) {
 }
 
 // action = 'cancel'：從群組圖卡的「取消報名」按鈕開啟，載入後直接詢問是否取消
+// 另外連結可帶 &c=<場地號碼>（機器人歡迎卡片用），開啟時直接選那面場並勾好自己
 function chainUrl(id, action) {
   return `https://liff.line.me/${LIFF_ID}?e=${encodeURIComponent(id)}${action ? `&a=${action}` : ''}`;
 }
@@ -628,6 +630,11 @@ function formFromEntries() {
       f.friends.push({ name: names[i] === '朋友' ? '' : names[i] || '', dupr: fd[i] ? String(fd[i]) : '', court: no });
     }
   }
+  // 從歡迎卡片的場地按鈕進來、還沒報名：先幫忙勾好那面場（會員名單要先載入，免得把會員自己的場也勾上）
+  if (linkCourt && rosterLoaded) {
+    if (!mine.length && nos.includes(linkCourt) && myMember()?.court !== linkCourt) f.self[linkCourt] = true;
+    linkCourt = null;
+  }
   return f;
 }
 
@@ -962,7 +969,7 @@ function openChain(id) {
   if (unsubChain) unsubChain();
   chainId = id;
   chain = null;
-  selCourt = null;
+  selCourt = linkCourt; // renderChain 會檢查這面場在不在這場接龍裡
   form = null;
   formKey = null;
   document.querySelector('#tabs [data-view="chainView"]').hidden = false;
@@ -1570,6 +1577,7 @@ async function main() {
   onValue(ref(db, 'pkclub/members'), (snap) => {
     roster = cleanList(snap.val(), '會員');
     rosterLoaded = true;
+    if (linkCourt) formKey = null; // 接龍比會員名單先載入：重建一次表單，套用連結帶的場地
     renderCreateCourts();
     renderMembership();
     if (chain) renderChain();
@@ -1589,6 +1597,7 @@ async function main() {
   const id = params.get('e');
   if (id) {
     pendingAction = params.get('a');
+    linkCourt = params.get('c');
     openChain(id);
     showView('chainView');
     setStatus('載入名單中…');
