@@ -58,10 +58,14 @@ function el(tag, cls, ...children) {
 }
 
 // action = 'cancel'：從群組圖卡的「取消報名」按鈕開啟，載入後直接詢問是否取消
-// 另外連結可帶 &c=<場地號碼>（機器人歡迎卡片用），開啟時直接選那面場並勾好自己
-function chainUrl(id, action) {
-  return `https://liff.line.me/${LIFF_ID}?e=${encodeURIComponent(id)}${action ? `&a=${action}` : ''}`;
+// action = 'join' + court：名單卡上的程度報名按鈕，載入後直接幫自己接龍那面場、發最新名單，再自動關閉
+// 只帶 court（沒有 action）：開啟時直接選那面場並勾好自己
+function chainUrl(id, action, court) {
+  return `https://liff.line.me/${LIFF_ID}?e=${encodeURIComponent(id)}${action ? `&a=${action}` : ''}${court ? `&c=${encodeURIComponent(court)}` : ''}`;
 }
+
+// 名單卡上依程度分開的報名按鈕顏色（跟機器人歡迎卡片一致）
+const KIND_COLOR = { 挑戰: '#FF9A1F', 車輪戰: '#FF9A1F', 交流: '#3D7BFF', 初學: '#1DB446' };
 
 function canSendToChat() {
   const ctx = liff.isInClient() && liff.getContext();
@@ -333,6 +337,21 @@ function buildChainFlex(c, id, members) {
         layout: 'vertical',
         spacing: 'sm',
         contents: [
+          // 一鍵接龍：開報名頁後自動幫自己報這面場（1 人、沿用上次的 DUPR），不用填表
+          {
+            type: 'box',
+            layout: 'horizontal',
+            spacing: 'sm',
+            contents: courts.map((cd) => ({
+              type: 'button',
+              style: 'primary',
+              height: 'sm',
+              color: KIND_COLOR[cd.kind] || '#1DB446',
+              flex: 1,
+              adjustMode: 'shrink-to-fit',
+              action: { type: 'uri', label: `${cd.icon} ${cd.level} +1`.slice(0, 40), uri: chainUrl(id, 'join', cd.no) },
+            })),
+          },
           {
             type: 'box',
             layout: 'horizontal',
@@ -340,10 +359,9 @@ function buildChainFlex(c, id, members) {
             contents: [
               {
                 type: 'button',
-                style: 'primary',
-                color: '#1DB446',
+                style: 'secondary',
                 flex: 3,
-                action: { type: 'uri', label: '我要報名 / 修改', uri: chainUrl(id) },
+                action: { type: 'uri', label: '帶朋友 / 修改', uri: chainUrl(id) },
               },
               {
                 type: 'button',
@@ -998,14 +1016,47 @@ function openChain(id) {
 let pendingAction = null;
 let rosterLoaded = false;
 async function runPendingAction() {
-  if (pendingAction !== 'cancel' || !chain || !rosterLoaded) return;
+  if (!['cancel', 'join'].includes(pendingAction) || !chain || !rosterLoaded) return;
+  const action = pendingAction;
   pendingAction = null;
   history.replaceState(null, '', `?e=${encodeURIComponent(chainId)}`); // 重新整理時不要再跳一次
+  if (action === 'join') {
+    await quickJoin(joinCourt);
+    return;
+  }
   const hasEntry = courtNos(chain).some((no) => myEntry(no));
   const me = myMember();
   if (hasEntry) await cancel();
   else if (me && !chain.leaves?.[me.key]) await toggleLeave();
   else setStatus(me ? '你本次已經請假了' : '你目前沒有報名這一場，不需要取消');
+}
+
+// 從名單卡的「3.0+ +1」這類按鈕開啟：直接幫自己報名那面場（1 人、現金、沿用上次的 DUPR），
+// 已報名或是那面場的會員就只提示；成功且在 LINE 裡開的話，發完名單自動關閉頁面回到聊天室
+let joinCourt = null;
+async function quickJoin(no) {
+  const nos = courtNos(chain);
+  if (!nos.includes(no)) {
+    setStatus('找不到這面場地，請在下方選場地報名');
+    return;
+  }
+  selCourt = no;
+  renderChain();
+  const me = myMember();
+  if (me?.court === no) {
+    if (chain.leaves?.[me.key]) await toggleLeave(); // 請假中 → 取消請假
+    else setStatus(`你是 ${no}號場會員，本次已保留名額，不用再接龍`);
+    return;
+  }
+  if (myEntry(no)) {
+    setStatus(`你已經接龍 ${no}號場了，要帶朋友或修改請用下方報名表`);
+    return;
+  }
+  const e = { name: profile.displayName.slice(0, 50), guests: 0, court: no, pay: 'cash', ts: serverTimestamp() };
+  const d = parseDupr(loadMyDupr());
+  if (d) e.dupr = d;
+  await writeMyEntries({ [entryKey(no)]: e }, `已接龍 ${no}號場`);
+  if (!$('status').textContent.startsWith('失敗') && liff.isInClient()) setTimeout(() => liff.closeWindow(), 1500);
 }
 
 // ---------- 團資訊（內容依試算表） ----------
@@ -1597,7 +1648,8 @@ async function main() {
   const id = params.get('e');
   if (id) {
     pendingAction = params.get('a');
-    linkCourt = params.get('c');
+    if (pendingAction === 'join') joinCourt = params.get('c');
+    else linkCourt = params.get('c');
     openChain(id);
     showView('chainView');
     setStatus('載入名單中…');
