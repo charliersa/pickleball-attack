@@ -58,10 +58,50 @@ function el(tag, cls, ...children) {
 }
 
 // action = 'cancel'：從群組圖卡的「取消報名」按鈕開啟，載入後直接詢問是否取消
+// action = 'cancel' + court：只取消那面場
 // action = 'join' + court：名單卡上的程度報名按鈕，載入後直接幫自己接龍那面場、發最新名單，再自動關閉
 // 只帶 court（沒有 action）：開啟時直接選那面場並勾好自己
 function chainUrl(id, action, court) {
   return `https://liff.line.me/${LIFF_ID}?e=${encodeURIComponent(id)}${action ? `&a=${action}` : ''}${court ? `&c=${encodeURIComponent(court)}` : ''}`;
+}
+
+// 接龍只存「1/3（日）」：依建立時間推年份（例如 11 月開 1 月的團算成隔年）；跟機器人 chainIso 相同
+function chainIso(c) {
+  const m = String(c.date || '').match(/(\d{1,2})\/(\d{1,2})/);
+  if (!m) return '';
+  const created = new Date((typeof c.createdAt === 'number' ? c.createdAt : Date.now()) + 8 * 3600e3); // 台灣時間
+  let y = created.getUTCFullYear();
+  const mo = Number(m[1]);
+  if (mo < created.getUTCMonth() + 1 - 6) y += 1;
+  return `${y}-${String(mo).padStart(2, '0')}-${String(Number(m[2])).padStart(2, '0')}`;
+}
+
+// Google 日曆「新增活動」連結（跟機器人 calendarUrl 相同）：「19:00 - 21:00」；只有開始時間算 2 小時，沒時間當整天
+function calendarUrl(c, id) {
+  const iso = chainIso(c);
+  if (!iso) return null;
+  const d = iso.replace(/-/g, '');
+  const t = String(c.time || '').match(/(\d{1,2}):(\d{2})(?:\D+(\d{1,2}):(\d{2}))?/);
+  let dates;
+  if (t) {
+    const startMin = Number(t[1]) * 60 + Number(t[2]);
+    const endMin = t[3] ? Number(t[3]) * 60 + Number(t[4]) : startMin + 120;
+    const hm = (m) => `${String(Math.floor(m / 60) % 24).padStart(2, '0')}${String(m % 60).padStart(2, '0')}00`;
+    dates = `${d}T${hm(startMin)}/${d}T${hm(Math.max(endMin, startMin + 30))}`;
+  } else {
+    const next = new Date(`${iso}T00:00:00Z`);
+    next.setUTCDate(next.getUTCDate() + 1);
+    dates = `${d}/${next.toISOString().slice(0, 10).replace(/-/g, '')}`;
+  }
+  const q = new URLSearchParams({
+    action: 'TEMPLATE',
+    text: `🏓 進擊的匹克團｜${c.title}`,
+    dates,
+    ctz: 'Asia/Taipei',
+    location: `鹿角匹克球場 ${String(c.place || '').replace('鹿角', '').trim()}`.trim(),
+    details: `報名／修改：${chainUrl(id)}\n要取消報名，在群組輸入「取消報名」`,
+  });
+  return `https://calendar.google.com/calendar/render?${q}`;
 }
 
 // 名單卡上依程度分開的報名按鈕顏色（跟機器人歡迎卡片一致）
@@ -359,23 +399,27 @@ function buildChainFlex(c, id, members) {
               action: { type: 'uri', label: `${cd.icon} ${cd.level} +1`.slice(0, 40), uri: chainUrl(id, 'join', cd.no) },
             })),
           },
+          // 依場地分開取消：開報名頁後只取消那面場（會員按自己的場＝請假）
+          {
+            type: 'box',
+            layout: 'horizontal',
+            spacing: 'sm',
+            contents: courts.map((cd) => ({
+              type: 'button',
+              style: 'secondary',
+              height: 'sm',
+              flex: 1,
+              adjustMode: 'shrink-to-fit',
+              action: { type: 'uri', label: `取消 ${cd.level}`.slice(0, 40), uri: chainUrl(id, 'cancel', cd.no) },
+            })),
+          },
           {
             type: 'box',
             layout: 'horizontal',
             spacing: 'sm',
             contents: [
-              {
-                type: 'button',
-                style: 'secondary',
-                flex: 3,
-                action: { type: 'uri', label: '帶朋友 / 修改', uri: chainUrl(id) },
-              },
-              {
-                type: 'button',
-                style: 'secondary',
-                flex: 2,
-                action: { type: 'uri', label: '取消報名', uri: chainUrl(id, 'cancel') },
-              },
+              { type: 'button', style: 'secondary', height: 'sm', flex: 1, adjustMode: 'shrink-to-fit', action: { type: 'uri', label: '帶朋友 / 修改', uri: chainUrl(id) } },
+              ...(calendarUrl(c, id) ? [{ type: 'button', style: 'secondary', height: 'sm', flex: 1, adjustMode: 'shrink-to-fit', action: { type: 'uri', label: '📆 加入行事曆', uri: calendarUrl(c, id) } }] : []),
             ],
           },
         ],
@@ -1030,6 +1074,10 @@ async function runPendingAction() {
     await quickJoin(joinCourt);
     return;
   }
+  if (cancelCourt) {
+    await cancelOneCourt(cancelCourt);
+    return;
+  }
   const hasEntry = courtNos(chain).some((no) => myEntry(no));
   const me = myMember();
   if (hasEntry) await cancel();
@@ -1039,6 +1087,26 @@ async function runPendingAction() {
 
 // 從名單卡的「3.0+ +1」這類按鈕開啟：直接幫自己報名那面場（1 人、現金、沿用上次的 DUPR），
 // 已報名或是那面場的會員就只提示；成功且在 LINE 裡開的話，發完名單自動關閉頁面回到聊天室
+// 從名單卡「取消 3.0+」這類按鈕開啟：只取消那面場的報名；是那面場的會員就請假
+let cancelCourt = null;
+async function cancelOneCourt(no) {
+  if (!courtNos(chain).includes(no)) {
+    setStatus('找不到這面場地');
+    return;
+  }
+  selCourt = no;
+  renderChain();
+  const me = myMember();
+  if (myEntry(no)) {
+    if (!confirm(`確定取消 ${no}號場的報名嗎？（你在這面場帶的朋友也會一起取消）取消後重新報名會排到最後。`)) return;
+    await writeMyEntries({ [entryKey(no)]: null }, `已取消 ${no}號場的報名`);
+  } else if (me?.court === no && !chain.leaves?.[me.key]) {
+    await toggleLeave();
+  } else {
+    setStatus(me?.court === no ? '你本次已經請假了' : `你沒有報名 ${no}號場，不需要取消`);
+  }
+}
+
 let joinCourt = null;
 async function quickJoin(no) {
   const nos = courtNos(chain);
@@ -1655,6 +1723,7 @@ async function main() {
   if (id) {
     pendingAction = params.get('a');
     if (pendingAction === 'join') joinCourt = params.get('c');
+    else if (pendingAction === 'cancel') cancelCourt = params.get('c');
     else linkCourt = params.get('c');
     openChain(id);
     showView('chainView');
