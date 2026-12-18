@@ -371,7 +371,7 @@ function buildChainFlex(c, id, members) {
               },
             ],
           },
-          { type: 'text', text: '💬 也可以在群組輸入「取消報名」或「請假」', size: 'xxs', color: '#aaaaaa', align: 'center' },
+          { type: 'text', text: '💬 群組輸入「3.0」「2.0」接龍，「取消報名」「請假」取消', size: 'xxs', color: '#aaaaaa', align: 'center', wrap: true },
         ],
       },
     },
