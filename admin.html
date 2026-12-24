@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <meta name="theme-color" content="#07122b">
+    <title>進擊的匹克團｜場次後台</title>
+    <link rel="icon" type="image/png" href="assets/icon-192.png">
+    <style>
+        :root {
+            color-scheme: dark;
+            --bg: #07122b;
+            --panel: rgba(9, 20, 48, .92);
+            --line: rgba(255, 255, 255, .14);
+            --text: #eef2ff;
+            --muted: #aab6d3;
+            --faint: #7d8bad;
+            --gold: #ffc83d;
+            --ok: #5ee38f;
+            --danger: #ff7a7a;
+            --radius: 12px;
+        }
+        * { box-sizing: border-box; }
+        [hidden] { display: none !important; }
+        body { font-family: system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif;
+               background: var(--bg); color: var(--text); margin: 0; }
+        .wrap { max-width: 760px; margin: 0 auto; padding: 20px 14px 60px; }
+        h1 { font-size: 22px; margin: 6px 0 4px; color: var(--gold); }
+        h2 { font-size: 17px; margin: 26px 0 10px; }
+        .muted { color: var(--muted); font-size: 14px; line-height: 1.6; }
+        .small { font-size: 12px; color: var(--faint); }
+        .card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin: 10px 0; }
+        .row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+        .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin-top: 10px; }
+        label { display: block; font-size: 12px; color: var(--muted); margin-bottom: 3px; }
+        input, select { width: 100%; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--line);
+                        background: rgba(255, 255, 255, .06); color: var(--text); font-size: 15px; }
+        button { padding: 9px 14px; border-radius: 9px; border: 0; font-size: 15px; font-weight: 600; cursor: pointer;
+                 background: linear-gradient(135deg, #ffe07a, #ffb22e 55%, #ff8a1a); color: #1b1200; }
+        button.sec { background: rgba(255, 255, 255, .1); color: var(--text); border: 1px solid var(--line); }
+        button.danger { background: transparent; color: var(--danger); border: 1px solid rgba(255, 122, 122, .5); }
+        button:disabled { opacity: .5; cursor: default; }
+        .date { font-weight: 700; font-size: 16px; }
+        .tag { display: inline-block; font-size: 12px; padding: 2px 8px; border-radius: 99px; background: rgba(255, 200, 61, .15); color: var(--gold); margin-left: 6px; }
+        .dirty { border-color: var(--gold); }
+        .court { border-top: 1px dashed var(--line); margin-top: 10px; padding-top: 8px; }
+        #status { position: sticky; bottom: 0; margin: 20px 0 0; padding: 10px 12px; border-radius: 10px; background: #0d1d42; border: 1px solid var(--line); font-size: 14px; }
+        #status:empty { display: none; }
+        code { background: rgba(255, 255, 255, .08); padding: 2px 6px; border-radius: 6px; word-break: break-all; }
+        .seg button { padding: 6px 12px; font-size: 14px; }
+        .seg button.on { outline: 2px solid var(--gold); }
+    </style>
+</head>
+<body>
+<div class="wrap">
+    <h1>進擊的匹克團｜場次後台</h1>
+    <div class="muted">在這裡改場次的日期、活動名稱、時段、地點、每人收費和兩面場的程度。存檔後，報名頁重新打開就會用新的設定；已經開好的團不會變。</div>
+
+    <div id="setupHint" class="card" hidden>
+        <b>後台還沒接上 Firebase 登入。</b>
+        <div class="muted">請照 repo 裡「後台設定說明.md」的第 1、2 步完成設定，把 firebaseConfig 填進 <code>admin.js</code> 的 FIREBASE_CONFIG。</div>
+    </div>
+
+    <!-- 登入 -->
+    <div id="loginBox" class="card" hidden>
+        <div class="muted">請用團主的 Google 帳號登入。在 LINE 裡打開時 Google 不讓登入，請改用 Chrome 或 Safari 開這個網址。</div>
+        <div class="row" style="margin-top:10px"><button id="loginBtn">用 Google 登入</button></div>
+    </div>
+
+    <div id="userBox" class="card" hidden>
+        <div class="row" style="justify-content:space-between">
+            <div>已登入：<b id="userName"></b></div>
+            <button id="logoutBtn" class="sec">登出</button>
+        </div>
+        <details style="margin-top:8px">
+            <summary class="small">設定用：我的 UID</summary>
+            <div class="muted" style="margin-top:6px">第一次設定時，把這串 UID 貼進 Firebase 安全規則（說明第 3 步）。</div>
+            <div class="row" style="margin-top:6px"><code id="uidText"></code><button id="copyUidBtn" class="sec">複製</button></div>
+        </details>
+    </div>
+
+    <div id="editor" hidden>
+        <div id="emptyBox" class="card" hidden>
+            <b>後台還沒有場次。</b>
+            <div class="muted">報名頁目前讀的是「鹿角包場計劃」試算表。按下面按鈕，把試算表的全部場次匯入後台，之後就在這裡改；匯入前報名頁維持原樣。</div>
+            <div class="row" style="margin-top:10px"><button id="importBtn">從試算表匯入全部場次</button></div>
+        </div>
+
+        <h2>一次改多場</h2>
+        <div class="card">
+            <div class="muted">選時段，填你要改的欄位（空白的欄位不會動），套用到今天以後的那個時段的所有場次。</div>
+            <div class="grid">
+                <div><label for="bDay">時段</label><select id="bDay"><option value="fri">週五</option><option value="sun">週日</option></select></div>
+                <div><label for="bTime">時段時間</label><input id="bTime" maxlength="30" placeholder="例如 19:00 - 21:00"></div>
+                <div><label for="bPrice">每人收費</label><input id="bPrice" inputmode="numeric" placeholder="例如 180"></div>
+                <div><label for="bLevel5">5 號場程度</label><input id="bLevel5" maxlength="12" placeholder="例如 2.5+"></div>
+                <div><label for="bLevel6">6 號場程度</label><input id="bLevel6" maxlength="12" placeholder="例如 2.5+"></div>
+            </div>
+            <div class="row" style="margin-top:10px"><button id="bulkBtn">套用並存檔</button><span id="bulkInfo" class="small"></span></div>
+        </div>
+
+        <h2>新增一場</h2>
+        <div class="card">
+            <div class="grid">
+                <div><label for="nDate">日期</label><input id="nDate" type="date"></div>
+                <div><label for="nDay">時段</label><select id="nDay"><option value="fri">週五</option><option value="sun">週日</option></select></div>
+            </div>
+            <div class="row" style="margin-top:10px"><button id="addBtn" class="sec">新增（複製同時段最近一場的設定）</button></div>
+        </div>
+
+        <h2>所有場次</h2>
+        <div class="row seg" id="filterSeg">
+            <button class="sec on" data-f="future">今天以後</button>
+            <button class="sec" data-f="fri">週五</button>
+            <button class="sec" data-f="sun">週日</button>
+            <button class="sec" data-f="all">全部</button>
+        </div>
+        <div id="rows"></div>
+    </div>
+
+    <p id="status"></p>
+</div>
+<script type="module" src="admin.js?v=1"></script>
+</body>
+</html>

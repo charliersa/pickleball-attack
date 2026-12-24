@@ -6,7 +6,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/fireba
 import {
   getDatabase, ref, push, set, update, remove, get, onValue, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
-import { loadConfig, DAYS, DAY_KEYS, KINDS, COURT_NOS } from './sheet.js?v=27';
+import { loadConfig, adminSessions, DAYS, DAY_KEYS, KINDS, COURT_NOS } from './sheet.js?v=28';
 
 const LIFF_ID = '2012621364-BTCqnFfK';
 // 沿用匹克球計分系統的 Firebase 專案 pickleball-ad66b，資料放在 chains/ 與 pkclub/ 底下
@@ -21,7 +21,7 @@ const SEASON_SESSIONS = 12; // 季繳涵蓋指定團別 12 場
 const db = getDatabase(initializeApp({ databaseURL: DB_URL }));
 const $ = (id) => document.getElementById(id);
 
-let CFG = null;       // 試算表設定 { sessions, ops, names, source }
+let CFG = null;       // 場次設定 { sessions, ops, names, source }：後台有設定就用後台，沒有就用試算表
 let profile = null;   // LINE 個人資料
 let chainId = null;
 let chain = null;     // 目前接龍的即時資料
@@ -463,7 +463,8 @@ function applyCreateDate(iso) {
   createDay = s.day;
   $('fTitle').value = s.title;
   $('fPrice').value = s.price;
-  $('fPlace').value = `鹿角 ${s.courts.map((x) => x.no).join('、')}號場`;
+  $('fPlace').value = s.place || `鹿角 ${s.courts.map((x) => x.no).join('、')}號場`;
+  $('fTime').value = s.time || DEFAULT_TIME;
   highlightChip();
   renderCreateCourts();
 }
@@ -1227,7 +1228,7 @@ function renderInfo() {
   }));
 
   // 資料一律從 Google Sheet 讀取；前台不顯示試算表連結，只在讀不到、改用備用資料時提示
-  $('sheetSource').hidden = CFG.source === 'sheet';
+  $('sheetSource').hidden = CFG.source === 'sheet' || CFG.source === 'admin';
   $('sheetSource').textContent = CFG.source === 'cache' ? '⚠️ 場次資料暫時讀不到，顯示上次讀到的內容' : '⚠️ 場次資料暫時讀不到，顯示預設內容';
   $('myId').textContent = profile.userId;
 }
@@ -1647,9 +1648,28 @@ function bindEvents() {
   $('noticeMoreBtn').addEventListener('click', () => { noticeExpanded = !noticeExpanded; renderNoticeBoard(); });
 }
 
+// 後台（admin.html）存的場次設定：讀不到（逾時、網路）就回 null，維持用試算表
+async function loadAdminSessions() {
+  try {
+    const timeout = new Promise((_, reject) => { setTimeout(() => reject(new Error('timeout')), 5000); });
+    const snap = await Promise.race([get(ref(db, 'pkclub/config/sessions')), timeout]);
+    return snap.val();
+  } catch (err) {
+    console.warn('讀取後台場次設定失敗，改用試算表', err);
+    return null;
+  }
+}
+
+// 後台有設定場次就用後台的；還沒設定，維持試算表的內容
+function withAdminSessions(cfg, raw) {
+  const list = adminSessions(raw, cfg);
+  return list.length ? { ...cfg, sessions: list, source: 'admin' } : cfg;
+}
+
 async function main() {
   // 試算表跟 LIFF 登入同時進行，省等待時間
   const cfgPromise = loadConfig();
+  const adminPromise = loadAdminSessions();
   try {
     await liff.init({ liffId: LIFF_ID });
   } catch (err) {
@@ -1676,7 +1696,7 @@ async function main() {
     setStatus('無法取得 LINE 個人資料，請確認 LIFF 有勾選 profile 權限');
     return;
   }
-  CFG = await cfgPromise;
+  CFG = withAdminSessions(await cfgPromise, await adminPromise);
 
   bindEvents();
   showOpenInLine();

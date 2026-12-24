@@ -118,6 +118,33 @@ function parseSchedule(rows, ops, names) {
   return sessions.sort((a, b) => a.iso.localeCompare(b.iso));
 }
 
+// 後台（admin.html）存在 Firebase pkclub/config/sessions 的場次：{ 'YYYY-MM-DD': { day, title, price, time?, place?, courts: { '5': { kind, level }, '6': {…} } } }
+// 有資料時取代試算表的行事曆（收費方案、場別名稱仍讀試算表）；格式不對的場次略過
+export function adminSessions(raw, cfg) {
+  const names = cfg?.names || DEFAULT_NAMES;
+  const out = [];
+  for (const [iso, s] of Object.entries(raw || {})) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso) || !s || !DAYS[s.day]) continue;
+    const courts = COURT_NOS
+      .filter((no) => s.courts?.[no] && KINDS[s.courts[no].kind])
+      .map((no) => {
+        const { kind, level } = s.courts[no];
+        return { no, kind, level: String(level || '—').slice(0, 12), name: names?.[s.day]?.[kind] || KINDS[kind].name };
+      });
+    const title = String(s.title || `${DAYS[s.day].label}包場`).slice(0, 40);
+    const trial = title.includes('體驗');
+    const ops = cfg?.ops?.[s.day] || DEFAULT_OPS;
+    out.push({
+      iso, day: s.day, title, trial,
+      price: num(s.price) ?? (trial ? ops.trial : ops.single),
+      courts: courts.length ? courts : parseCourts(DEFAULT_COURTS[s.day], s.day, names),
+      ...(s.time ? { time: String(s.time).slice(0, 30) } : {}),
+      ...(s.place ? { place: String(s.place).slice(0, 40) } : {}),
+    });
+  }
+  return out.sort((a, b) => a.iso.localeCompare(b.iso));
+}
+
 // 跟試算表 2027 年版本相同的內建預設：1～8 月每週五、週日，1～2 月體驗期
 function defaultConfig() {
   const ops = { sun: { ...DEFAULT_OPS }, fri: { ...DEFAULT_OPS } };

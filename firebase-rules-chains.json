@@ -43,6 +43,31 @@
           },
           "$other": { ".validate": false }
         }
+      },
+      "config": {
+        ".read": true,
+        ".write": "auth != null && auth.uid == '在這裡貼你的UID'",
+        "sessions": {
+          "$iso": {
+            ".validate": "$iso.matches(/^20[0-9][0-9]-[0-9][0-9]-[0-9][0-9]$/) && newData.hasChildren(['day', 'title', 'price', 'courts'])",
+            "day": { ".validate": "newData.val() == 'sun' || newData.val() == 'fri'" },
+            "title": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 40" },
+            "time": { ".validate": "newData.isString() && newData.val().length <= 30" },
+            "place": { ".validate": "newData.isString() && newData.val().length <= 40" },
+            "price": { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= 10000" },
+            "courts": {
+              "$no": {
+                ".validate": "($no == '5' || $no == '6') && newData.hasChildren(['kind', 'level'])",
+                "kind": { ".validate": "newData.val() == '挑戰' || newData.val() == '交流' || newData.val() == '初學' || newData.val() == '車輪戰'" },
+                "level": { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 12" },
+                "$other": { ".validate": false }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        },
+        "updatedAt": { ".validate": "newData.val() == now" },
+        "$other": { ".validate": false }
       }
     },
     "chains": {
