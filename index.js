@@ -335,10 +335,10 @@ function kickerOf(c) {
   return c.week ? `進擊的匹克團｜${day}第 ${c.week} 場` : `進擊的匹克團｜${day}`;
 }
 
-function buildChainFlex(c, id, members) {
-  const courts = courtNos(c).map((no) => courtData(c, no, members));
+// 名單區（每面場：標題、會員、單次正取、候補），一團一張和合併卡共用同一套排法
+function chainListRows(courts, maxRows = FLEX_MAX_ROWS) {
   const rows = [];
-  let budget = FLEX_MAX_ROWS;
+  let budget = maxRows;
 
   const addList = (label, color, list) => {
     rows.push({ type: 'text', text: label, weight: 'bold', size: 'sm', color, margin: 'sm' });
@@ -359,7 +359,70 @@ function buildChainFlex(c, id, members) {
     if (!cd.confirmed.length) rows.push({ type: 'text', text: '（還沒有人報名）', size: 'sm', color: '#aaaaaa' });
     if (cd.waitlist.length) addList(`候補 ${cd.waitlist.length} 組`, '#FF8C00', cd.waitlist);
   }
+  return rows;
+}
 
+// 一團的按鈕（一鍵接龍、依場地取消、帶朋友／修改、加入行事曆）；dayTag 有值時按鈕前面加上「週日」「週五」
+function chainButtonRows(c, id, courts, dayTag = '') {
+  const pre = dayTag ? `${dayTag} ` : '';
+  return [
+    // 一鍵接龍：開報名頁後自動幫自己報這面場（1 人、沿用上次的 DUPR），不用填表
+    {
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: courts.map((cd) => ({
+        type: 'button',
+        style: 'primary',
+        height: 'sm',
+        color: KIND_COLOR[cd.kind] || '#1DB446',
+        flex: 1,
+        adjustMode: 'shrink-to-fit',
+        action: { type: 'uri', label: `${pre}${cd.icon} ${cd.level} +1`.slice(0, 40), uri: chainUrl(id, 'join', cd.no) },
+      })),
+    },
+    // 依場地分開取消：開報名頁後只取消那面場（會員按自己的場＝請假）
+    {
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: courts.map((cd) => ({
+        type: 'button',
+        style: 'secondary',
+        height: 'sm',
+        flex: 1,
+        adjustMode: 'shrink-to-fit',
+        action: { type: 'uri', label: `${pre}取消 ${cd.level}`.slice(0, 40), uri: chainUrl(id, 'cancel', cd.no) },
+      })),
+    },
+    {
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: [
+        { type: 'button', style: 'secondary', height: 'sm', flex: 1, adjustMode: 'shrink-to-fit', action: { type: 'uri', label: `${pre}帶朋友 / 修改`.slice(0, 40), uri: chainUrl(id) } },
+        ...(calendarUrl(c, id) ? [{ type: 'button', style: 'secondary', height: 'sm', flex: 1, adjustMode: 'shrink-to-fit', action: { type: 'uri', label: '📆 加入行事曆', uri: calendarUrl(c, id) } }] : []),
+      ],
+    },
+  ];
+}
+
+// 一團的標題區（時段、活動名稱、日期時間、地點、單次、備註、指令）
+function chainHeadRows(c, courts) {
+  return [
+    { type: 'text', text: `🏓 ${kickerOf(c)}`, size: 'xs', color: '#1DB446', weight: 'bold' },
+    { type: 'text', text: c.title, weight: 'bold', size: 'xl', wrap: true },
+    // 日期和時間放同一行、放大，一眼就看到哪天幾點
+    ...(whenText(c) ? [{ type: 'text', text: whenText(c), weight: 'bold', size: 'lg', color: '#1DB446', wrap: true }] : []),
+    infoRow('地點', c.place),
+    infoRow('單次', `${priceOf(c)} 元／人`),
+    ...(c.note ? [infoRow('備註', c.note)] : []),
+    infoRow('指令', commandText(courts)),
+  ];
+}
+
+function buildChainFlex(c, id, members) {
+  const courts = courtNos(c).map((no) => courtData(c, no, members));
   const alt = courts.map((cd) => `${cd.no}號 ${cd.total}/${cd.size}`).join('、');
   return {
     type: 'flex',
@@ -370,74 +433,19 @@ function buildChainFlex(c, id, members) {
         type: 'box',
         layout: 'vertical',
         spacing: 'md',
-        contents: [
-          { type: 'text', text: `🏓 ${kickerOf(c)}`, size: 'xs', color: '#1DB446', weight: 'bold' },
-          { type: 'text', text: c.title, weight: 'bold', size: 'xl', wrap: true },
-          // 日期和時間放同一行、放大，一眼就看到哪天幾點
-          ...(whenText(c) ? [{ type: 'text', text: whenText(c), weight: 'bold', size: 'lg', color: '#1DB446', wrap: true }] : []),
-          infoRow('地點', c.place),
-          infoRow('單次', `${priceOf(c)} 元／人`),
-          ...(c.note ? [infoRow('備註', c.note)] : []),
-          infoRow('指令', commandText(courts)),
-          ...rows,
-        ],
+        contents: [...chainHeadRows(c, courts), ...chainListRows(courts)],
       },
       // 這張卡是報名者用 LIFF 發的，LINE 規定按鈕只能開網址；要在聊天室一鍵取消，請在群組輸入「取消報名」，
       // LINE 機器人（pickleball-line-bot）會直接取消並回一張帶一鍵取消按鈕的名單卡
-      footer: {
-        type: 'box',
-        layout: 'vertical',
-        spacing: 'sm',
-        contents: [
-          // 一鍵接龍：開報名頁後自動幫自己報這面場（1 人、沿用上次的 DUPR），不用填表
-          {
-            type: 'box',
-            layout: 'horizontal',
-            spacing: 'sm',
-            contents: courts.map((cd) => ({
-              type: 'button',
-              style: 'primary',
-              height: 'sm',
-              color: KIND_COLOR[cd.kind] || '#1DB446',
-              flex: 1,
-              adjustMode: 'shrink-to-fit',
-              action: { type: 'uri', label: `${cd.icon} ${cd.level} +1`.slice(0, 40), uri: chainUrl(id, 'join', cd.no) },
-            })),
-          },
-          // 依場地分開取消：開報名頁後只取消那面場（會員按自己的場＝請假）
-          {
-            type: 'box',
-            layout: 'horizontal',
-            spacing: 'sm',
-            contents: courts.map((cd) => ({
-              type: 'button',
-              style: 'secondary',
-              height: 'sm',
-              flex: 1,
-              adjustMode: 'shrink-to-fit',
-              action: { type: 'uri', label: `取消 ${cd.level}`.slice(0, 40), uri: chainUrl(id, 'cancel', cd.no) },
-            })),
-          },
-          {
-            type: 'box',
-            layout: 'horizontal',
-            spacing: 'sm',
-            contents: [
-              { type: 'button', style: 'secondary', height: 'sm', flex: 1, adjustMode: 'shrink-to-fit', action: { type: 'uri', label: '帶朋友 / 修改', uri: chainUrl(id) } },
-              ...(calendarUrl(c, id) ? [{ type: 'button', style: 'secondary', height: 'sm', flex: 1, adjustMode: 'shrink-to-fit', action: { type: 'uri', label: '📆 加入行事曆', uri: calendarUrl(c, id) } }] : []),
-            ],
-          },
-        ],
-      },
+      footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: chainButtonRows(c, id, courts) },
     },
   };
 }
 
 // ---------- 週五＋週日合併名單卡 ----------
-// 一張卡同時列出「接下來的週五團」和「接下來的週日團」，避免兩團各發一張洗版。
-// LINE 已發出的卡片內容不會自己更新，所以卡片上放「看即時名單」按鈕，打開就是即時同步的名單頁。
+// 一張卡放兩團，每團的名單排法跟一團一張完全一樣，按鈕放在各自那團的名單下面（週日、週五分開）。
+// LINE 已發出的卡片內容不會自己更新，要看最新名單請按該團的「帶朋友 / 修改」打開報名頁（即時同步）。
 const WEEK_CARD = true;      // 關掉就回到一團一張卡
-const WEEK_NAMES_MAX = 16;   // 合併卡每面場最多列幾個名字（其餘顯示「…等 N 位」）
 
 const validChain = (c) => !!c && 'price' in c && chainCourts(c).length > 0;
 const entryCount = (c) => Object.keys(c?.entries || {}).length;
@@ -460,78 +468,31 @@ function pickPartner(all, id, c) {
   return best;
 }
 
-function weekSection(c, id, members) {
-  const courts = courtNos(c).map((no) => courtData(c, no, members));
-  const rows = [
-    { type: 'separator', margin: 'lg' },
-    { type: 'text', text: `🏓 ${kickerOf(c)}`, size: 'xs', color: '#1DB446', weight: 'bold', margin: 'lg' },
-    { type: 'text', text: c.title, weight: 'bold', size: 'lg', wrap: true },
-    ...(whenText(c) ? [{ type: 'text', text: whenText(c), weight: 'bold', size: 'md', color: '#1DB446', wrap: true }] : []),
-    { type: 'text', text: `📍 ${c.place}　💰 ${priceOf(c)} 元／人`, size: 'xs', color: '#888888', wrap: true },
-  ];
-  for (const cd of courts) {
-    const names = [
-      ...cd.members.filter((m) => !m.leave).map((m) => `👑${m.name}`),
-      ...cd.confirmed.map(personLabel),
-    ];
-    const shown = names.slice(0, WEEK_NAMES_MAX).join('、');
-    const more = names.length > WEEK_NAMES_MAX ? `…等 ${names.length} 位` : '';
-    rows.push({ type: 'text', text: `${cd.icon} ${cd.no}號場｜${cd.name}（${cd.level}）　${cd.total}/${cd.size}`, weight: 'bold', size: 'sm', margin: 'md', wrap: true });
-    rows.push({ type: 'text', text: (shown || '（還沒有人報名）') + more, size: 'xs', color: shown ? '#555555' : '#aaaaaa', wrap: true });
-    if (cd.waitlist.length) rows.push({ type: 'text', text: `候補 ${cd.waitlist.length} 組：${cd.waitlist.map(personLabel).join('、')}`.slice(0, 300), size: 'xs', color: '#FF8C00', wrap: true });
-  }
-  return { rows, courts };
-}
-
-function weekButtons(c, id, courts) {
-  const day = DAYS[chainDay(c)].label;
-  return [
-    {
-      type: 'box',
-      layout: 'horizontal',
-      spacing: 'sm',
-      contents: courts.map((cd) => ({
-        type: 'button',
-        style: 'primary',
-        height: 'sm',
-        color: KIND_COLOR[cd.kind] || '#1DB446',
-        flex: 1,
-        adjustMode: 'shrink-to-fit',
-        action: { type: 'uri', label: `${day} ${cd.level} +1`.slice(0, 40), uri: chainUrl(id, 'join', cd.no) },
-      })),
-    },
-    { type: 'button', style: 'secondary', height: 'sm', adjustMode: 'shrink-to-fit', action: { type: 'uri', label: `${day}即時名單／取消／帶朋友`.slice(0, 40), uri: chainUrl(id) } },
-  ];
-}
-
-// list：[{ id, c }]，依日期排好；只有一團時也能用
+// list：[{ id, c }]，依日期排好
 function buildWeekFlex(list, members) {
-  const parts = list.map(({ id, c }) => ({ id, c, ...weekSection(c, id, members) }));
+  const parts = list.map(({ id, c }) => ({ id, c, courts: courtNos(c).map((no) => courtData(c, no, members)) }));
   const alt = parts.map(({ c, courts }) => `${whenText(c)} ${courts.map((cd) => `${cd.no}號 ${cd.total}/${cd.size}`).join('、')}`).join('｜');
+  const perDay = Math.floor(FLEX_MAX_ROWS / parts.length);
+  const blocks = parts.map(({ id, c, courts }, i) => ({
+    type: 'box',
+    layout: 'vertical',
+    spacing: 'md',
+    ...(i ? { margin: 'xxl' } : {}),
+    contents: [
+      ...(i ? [{ type: 'separator', margin: 'none', color: '#1DB446' }] : []),
+      ...chainHeadRows(c, courts),
+      ...chainListRows(courts, perDay),
+      { type: 'separator', margin: 'lg' },
+      // 這一團的按鈕放在這一團名單正下方，跟另一團分開
+      { type: 'box', layout: 'vertical', spacing: 'sm', margin: 'lg', contents: chainButtonRows(c, id, courts, DAYS[chainDay(c)].label) },
+    ],
+  }));
   return {
     type: 'flex',
     altText: `【本週名單】${alt}`.slice(0, 400),
     contents: {
       type: 'bubble',
-      body: {
-        type: 'box',
-        layout: 'vertical',
-        spacing: 'sm',
-        contents: [
-          { type: 'text', text: '進擊的匹克團｜本週名單', weight: 'bold', size: 'xl', wrap: true },
-          { type: 'text', text: '週五、週日放同一張。這張是發送當下的名單，按下面「即時名單」看最新的。', size: 'xs', color: '#888888', wrap: true },
-          ...parts.flatMap((p) => p.rows),
-        ],
-      },
-      footer: {
-        type: 'box',
-        layout: 'vertical',
-        spacing: 'sm',
-        contents: parts.flatMap((p, i) => [
-          ...(i ? [{ type: 'separator', margin: 'md' }] : []),
-          ...weekButtons(p.c, p.id, p.courts),
-        ]),
-      },
+      body: { type: 'box', layout: 'vertical', spacing: 'md', contents: blocks },
     },
   };
 }
