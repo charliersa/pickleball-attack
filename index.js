@@ -325,6 +325,11 @@ function infoRow(label, value) {
   };
 }
 
+// 名單卡最上面的「哪天幾點」：例如「📅 1/3（日）　19:00–21:00」
+function whenText(c) {
+  return [`📅 ${c.date || ''}`.trim(), c.time].filter((x) => x && x !== '📅').join('　');
+}
+
 function kickerOf(c) {
   const day = DAYS[chainDay(c)].label;
   return c.week ? `進擊的匹克團｜${day}第 ${c.week} 場` : `進擊的匹克團｜${day}`;
@@ -358,7 +363,7 @@ function buildChainFlex(c, id, members) {
   const alt = courts.map((cd) => `${cd.no}號 ${cd.total}/${cd.size}`).join('、');
   return {
     type: 'flex',
-    altText: `【接龍】${c.title} ${alt}`,
+    altText: `【接龍】${[whenText(c), c.title, alt].filter(Boolean).join(' ')}`.slice(0, 400),
     contents: {
       type: 'bubble',
       body: {
@@ -368,8 +373,8 @@ function buildChainFlex(c, id, members) {
         contents: [
           { type: 'text', text: `🏓 ${kickerOf(c)}`, size: 'xs', color: '#1DB446', weight: 'bold' },
           { type: 'text', text: c.title, weight: 'bold', size: 'xl', wrap: true },
-          infoRow('日期', c.date),
-          infoRow('時間', c.time),
+          // 日期和時間放同一行、放大，一眼就看到哪天幾點
+          ...(whenText(c) ? [{ type: 'text', text: whenText(c), weight: 'bold', size: 'lg', color: '#1DB446', wrap: true }] : []),
           infoRow('地點', c.place),
           infoRow('單次', `${priceOf(c)} 元／人`),
           ...(c.note ? [infoRow('備註', c.note)] : []),
