@@ -6,7 +6,7 @@ import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/fireba
 import {
   getDatabase, ref, push, set, update, remove, get, onValue, serverTimestamp,
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
-import { loadConfig, adminSessions, DAYS, DAY_KEYS, KINDS, COURT_NOS } from './sheet.js?v=28';
+import { loadConfig, adminSessions, DAYS, DAY_KEYS, KINDS, COURT_NOS } from './sheet.js?v=29';
 
 const LIFF_ID = '2012621364-BTCqnFfK';
 // 沿用匹克球計分系統的 Firebase 專案 pickleball-ad66b，資料放在 chains/ 與 pkclub/ 底下
