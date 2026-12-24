@@ -10,12 +10,12 @@ import {
 } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-database.js';
 import { loadConfig, DAYS, KINDS, COURT_NOS } from './sheet.js?v=28';
 
-// Firebase 後台 → 專案設定 → 一般 → 你的應用程式（網頁）→ firebaseConfig，把 apiKey、appId 填進來（這兩個值本來就會出現在網頁裡，不是密碼）
+// Firebase 後台 → 專案設定 → 一般 → 你的應用程式「進擊的匹克團後台」→ firebaseConfig（這些值本來就會出現在網頁裡，不是密碼；權限靠安全規則鎖）
 const FIREBASE_CONFIG = {
-  apiKey: '',
+  apiKey: 'AIzaSyDkonyRGBbB6DAovYbg8xgLE-PdWYOr2iI',
   authDomain: 'pickleball-ad66b.firebaseapp.com',
   projectId: 'pickleball-ad66b',
-  appId: '',
+  appId: '1:788646986889:web:f824eefed48e1af3773258',
   databaseURL: 'https://pickleball-ad66b-default-rtdb.asia-southeast1.firebasedatabase.app',
 };
 const DEFAULT_TIME = '19:00 - 21:00'; // 跟報名頁 index.js 的 DEFAULT_TIME 一致
