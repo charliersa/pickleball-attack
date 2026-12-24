@@ -433,12 +433,127 @@ function buildChainFlex(c, id, members) {
   };
 }
 
-// 把最新名單發出去（只發 Flex 卡片）。inChatOnly=true 時只在聊天室內自動發，不跳分享選單
-async function postChain(id, { inChatOnly = false } = {}) {
-  const [snap, rSnap] = await Promise.all([get(ref(db, `chains/${id}`)), get(ref(db, 'pkclub/members'))]);
+// ---------- 週五＋週日合併名單卡 ----------
+// 一張卡同時列出「接下來的週五團」和「接下來的週日團」，避免兩團各發一張洗版。
+// LINE 已發出的卡片內容不會自己更新，所以卡片上放「看即時名單」按鈕，打開就是即時同步的名單頁。
+const WEEK_CARD = true;      // 關掉就回到一團一張卡
+const WEEK_NAMES_MAX = 16;   // 合併卡每面場最多列幾個名字（其餘顯示「…等 N 位」）
+
+const validChain = (c) => !!c && 'price' in c && chainCourts(c).length > 0;
+const entryCount = (c) => Object.keys(c?.entries || {}).length;
+
+// 依「目前這團」找出要一起顯示的另一個時段：另一個時段裡日期還沒過、最早的那一團
+// （同一天有多團時取報名人數最多的，再取最新開的）。找不到就回傳 null
+function pickPartner(all, id, c) {
+  const today = toISO(new Date()); // 用手機的日期（團員都在台灣）
+  const myDay = chainDay(c);
+  let best = null;
+  for (const [cid, x] of Object.entries(all || {})) {
+    if (cid === id || !validChain(x) || chainDay(x) === myDay) continue;
+    const iso = chainIso(x);
+    if (!iso || iso < today) continue;
+    const cand = { id: cid, c: x, iso };
+    if (!best || iso < best.iso
+      || (iso === best.iso && (entryCount(x) > entryCount(best.c)
+        || (entryCount(x) === entryCount(best.c) && (x.createdAt || 0) > (best.c.createdAt || 0))))) best = cand;
+  }
+  return best;
+}
+
+function weekSection(c, id, members) {
+  const courts = courtNos(c).map((no) => courtData(c, no, members));
+  const rows = [
+    { type: 'separator', margin: 'lg' },
+    { type: 'text', text: `🏓 ${kickerOf(c)}`, size: 'xs', color: '#1DB446', weight: 'bold', margin: 'lg' },
+    { type: 'text', text: c.title, weight: 'bold', size: 'lg', wrap: true },
+    ...(whenText(c) ? [{ type: 'text', text: whenText(c), weight: 'bold', size: 'md', color: '#1DB446', wrap: true }] : []),
+    { type: 'text', text: `📍 ${c.place}　💰 ${priceOf(c)} 元／人`, size: 'xs', color: '#888888', wrap: true },
+  ];
+  for (const cd of courts) {
+    const names = [
+      ...cd.members.filter((m) => !m.leave).map((m) => `👑${m.name}`),
+      ...cd.confirmed.map(personLabel),
+    ];
+    const shown = names.slice(0, WEEK_NAMES_MAX).join('、');
+    const more = names.length > WEEK_NAMES_MAX ? `…等 ${names.length} 位` : '';
+    rows.push({ type: 'text', text: `${cd.icon} ${cd.no}號場｜${cd.name}（${cd.level}）　${cd.total}/${cd.size}`, weight: 'bold', size: 'sm', margin: 'md', wrap: true });
+    rows.push({ type: 'text', text: (shown || '（還沒有人報名）') + more, size: 'xs', color: shown ? '#555555' : '#aaaaaa', wrap: true });
+    if (cd.waitlist.length) rows.push({ type: 'text', text: `候補 ${cd.waitlist.length} 組：${cd.waitlist.map(personLabel).join('、')}`.slice(0, 300), size: 'xs', color: '#FF8C00', wrap: true });
+  }
+  return { rows, courts };
+}
+
+function weekButtons(c, id, courts) {
+  const day = DAYS[chainDay(c)].label;
+  return [
+    {
+      type: 'box',
+      layout: 'horizontal',
+      spacing: 'sm',
+      contents: courts.map((cd) => ({
+        type: 'button',
+        style: 'primary',
+        height: 'sm',
+        color: KIND_COLOR[cd.kind] || '#1DB446',
+        flex: 1,
+        adjustMode: 'shrink-to-fit',
+        action: { type: 'uri', label: `${day} ${cd.level} +1`.slice(0, 40), uri: chainUrl(id, 'join', cd.no) },
+      })),
+    },
+    { type: 'button', style: 'secondary', height: 'sm', adjustMode: 'shrink-to-fit', action: { type: 'uri', label: `${day}即時名單／取消／帶朋友`.slice(0, 40), uri: chainUrl(id) } },
+  ];
+}
+
+// list：[{ id, c }]，依日期排好；只有一團時也能用
+function buildWeekFlex(list, members) {
+  const parts = list.map(({ id, c }) => ({ id, c, ...weekSection(c, id, members) }));
+  const alt = parts.map(({ c, courts }) => `${whenText(c)} ${courts.map((cd) => `${cd.no}號 ${cd.total}/${cd.size}`).join('、')}`).join('｜');
+  return {
+    type: 'flex',
+    altText: `【本週名單】${alt}`.slice(0, 400),
+    contents: {
+      type: 'bubble',
+      body: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'sm',
+        contents: [
+          { type: 'text', text: '進擊的匹克團｜本週名單', weight: 'bold', size: 'xl', wrap: true },
+          { type: 'text', text: '週五、週日放同一張。這張是發送當下的名單，按下面「即時名單」看最新的。', size: 'xs', color: '#888888', wrap: true },
+          ...parts.flatMap((p) => p.rows),
+        ],
+      },
+      footer: {
+        type: 'box',
+        layout: 'vertical',
+        spacing: 'sm',
+        contents: parts.flatMap((p, i) => [
+          ...(i ? [{ type: 'separator', margin: 'md' }] : []),
+          ...weekButtons(p.c, p.id, p.courts),
+        ]),
+      },
+    },
+  };
+}
+
+// 要發出去的名單卡：開了合併卡而且找得到另一個時段的團，就發合併卡；否則發原本一團一張的卡
+async function chainMessage(id) {
+  const [snap, rSnap, allSnap] = await Promise.all([
+    get(ref(db, `chains/${id}`)),
+    get(ref(db, 'pkclub/members')),
+    WEEK_CARD ? get(ref(db, 'chains')).catch(() => null) : Promise.resolve(null),
+  ]);
   const c = snap.val();
   const members = cleanList(rSnap.val(), '會員');
-  const msg = [buildChainFlex(c, id, members)];
+  const partner = WEEK_CARD && allSnap ? pickPartner(allSnap.val(), id, c) : null;
+  if (!partner) return buildChainFlex(c, id, members);
+  const list = [{ id, c, iso: chainIso(c) }, partner].sort((a, b) => a.iso.localeCompare(b.iso));
+  return buildWeekFlex(list, members);
+}
+
+// 把最新名單發出去（只發 Flex 卡片）。inChatOnly=true 時只在聊天室內自動發，不跳分享選單
+async function postChain(id, { inChatOnly = false } = {}) {
+  const msg = [await chainMessage(id)];
   if (canSendToChat()) {
     await liff.sendMessages(msg);
     return 'sent';
