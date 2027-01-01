@@ -308,8 +308,16 @@ function priceOf(c) {
 
 // ---------- Flex Message ----------
 // 名單卡「指令」列：依這場的場地列出要打的數字（打字接龍會配到建議程度最接近的場地）
+// 兩面場程度一樣（例如週五都是 3.0+）時，數字分不出場地，改成打「5號」「6號」選場（跟 LINE 機器人一致）
+const levelKey = (lv) => (Number(String(lv || '').match(/\d+(\.\d+)?/)?.[0]) || 0).toFixed(1);
+const sameLevel = (courts) => new Set(courts.map((cd) => levelKey(cd.level))).size < courts.length;
+const courtTag = (cd, courts) => (sameLevel(courts) ? `${cd.no}號 ` : '');
+
 function commandText(courts) {
-  const nums = courts.map((cd) => `「${(Number(String(cd.level || '').match(/\d+(\.\d+)?/)?.[0]) || 0).toFixed(1)}」報 ${cd.no}號場`);
+  if (sameLevel(courts)) {
+    return `群組輸入${courts.map((cd) => `「${cd.no}號」`).join('')}選場地，輸入「${levelKey(courts[0].level)}」排還有空位的場\n輸入「取消報名」取消，會員輸入「請假」`;
+  }
+  const nums = courts.map((cd) => `「${levelKey(cd.level)}」報 ${cd.no}號場`);
   return `群組輸入${nums.join('、')}\n輸入「取消報名」取消，會員輸入「請假」`;
 }
 
@@ -378,7 +386,7 @@ function chainButtonRows(c, id, courts, dayTag = '') {
         color: KIND_COLOR[cd.kind] || '#1DB446',
         flex: 1,
         adjustMode: 'shrink-to-fit',
-        action: { type: 'uri', label: `${pre}${cd.icon} ${cd.level} +1`.slice(0, 40), uri: chainUrl(id, 'join', cd.no) },
+        action: { type: 'uri', label: `${pre}${cd.icon} ${courtTag(cd, courts)}${cd.level} +1`.slice(0, 40), uri: chainUrl(id, 'join', cd.no) },
       })),
     },
     // 依場地分開取消：開報名頁後只取消那面場（會員按自己的場＝請假）
@@ -392,7 +400,7 @@ function chainButtonRows(c, id, courts, dayTag = '') {
         height: 'sm',
         flex: 1,
         adjustMode: 'shrink-to-fit',
-        action: { type: 'uri', label: `${pre}取消 ${cd.level}`.slice(0, 40), uri: chainUrl(id, 'cancel', cd.no) },
+        action: { type: 'uri', label: `${pre}取消 ${courtTag(cd, courts)}${cd.level}`.slice(0, 40), uri: chainUrl(id, 'cancel', cd.no) },
       })),
     },
     {
