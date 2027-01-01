@@ -31,7 +31,7 @@ const DEFAULT_NAMES = {
 };
 const DEFAULT_COURTS = {
   sun: '第5場地挑戰3.0+／第6場地交流2.5～2.99',
-  fri: '第5場地初學2.0／第6場地車輪戰3.0+',
+  fri: '第5場地初學3.0+／第6場地車輪戰3.0+',
 };
 
 const toISO = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
