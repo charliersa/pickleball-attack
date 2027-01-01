@@ -252,6 +252,40 @@ function courtData(c, no, members) {
   return { ...court, size, members: list, active, cap, ...s, total: active + s.used, left: cap - s.used };
 }
 
+// ---------- 共用接龍（兩面場程度一樣時，例如週五兩面都 3.0+） ----------
+// 兩面場合成一條名單：名額相加、依報名時間先來先排、額滿一起候補，場地到現場再分。
+// 資料格式不變（每筆報名仍存 court），只是算正取／候補和顯示時兩面一起算
+const isPooled = (c) => { const cs = chainCourts(c); return cs.length > 1 && sameLevel(cs); };
+
+function poolData(c, members) {
+  const cds = courtNos(c).map((no) => courtData(c, no, members));
+  const nos = cds.map((x) => x.no);
+  const size = cds.reduce((sum, x) => sum + x.size, 0);
+  const active = cds.reduce((sum, x) => sum + x.active, 0);
+  const cap = Math.max(0, size - active);
+  const entries = Object.entries(c.entries || {})
+    .filter(([, e]) => nos.includes(String(e.court)))
+    .map(([uid, e]) => ({ uid, ...e }));
+  const s = splitEntries(entries, cap);
+  return {
+    ...cds[0], no: nos.join('、'), nos, name: '共用接龍', kind: null, icon: '🏓', pooled: true,
+    desc: '兩面場共用一條接龍，名額合併、先來先排，到現場再分場地。',
+    size, members: cds.flatMap((x) => x.members), active, cap, ...s, total: active + s.used, left: cap - s.used,
+  };
+}
+
+// 名單卡、指令用：共用接龍時只有一個「場地」
+const courtsFor = (c, members) => (isPooled(c) ? [poolData(c, members)] : courtNos(c).map((no) => courtData(c, no, members)));
+
+// 共用接龍時我的報名存在哪面場：已經報過的那面（最早那筆），沒報過就放人數較少的那面
+function homeCourt(c, members) {
+  const nos = courtNos(c);
+  const mine = nos.map((no) => [no, c.entries?.[`${profile.userId}_${no}`]]).filter(([, e]) => e)
+    .sort((a, b) => (a[1].ts || 0) - (b[1].ts || 0));
+  if (mine.length) return mine[0][0];
+  return nos.map((no) => courtData(c, no, members)).sort((a, b) => a.total - b.total || Number(a.no) - Number(b.no))[0].no;
+}
+
 // 朋友名字（選填）；Firebase 會把陣列存成物件，讀回來統一轉成陣列
 function friendList(e) {
   return Object.values(e?.friends || {}).filter(Boolean);
@@ -373,6 +407,19 @@ function chainListRows(courts, maxRows = FLEX_MAX_ROWS) {
 // 一團的按鈕（一鍵接龍、依場地取消、帶朋友／修改、加入行事曆）；dayTag 有值時按鈕前面加上「週日」「週五」
 function chainButtonRows(c, id, courts, dayTag = '') {
   const pre = dayTag ? `${dayTag} ` : '';
+  const pool = courts.length === 1 && courts[0].pooled ? courts[0] : null;
+  const row = (contents) => ({ type: 'box', layout: 'horizontal', spacing: 'sm', contents });
+  const btn = (style, label, uri, color) => ({ type: 'button', style, height: 'sm', flex: 1, adjustMode: 'shrink-to-fit', ...(color ? { color } : {}), action: { type: 'uri', label: label.slice(0, 40), uri } });
+  if (pool) {
+    // 共用接龍：一個 +1、一個取消（取消全部報名；會員＝請假）
+    return [
+      row([btn('primary', `${pre}🏓 ${pool.level} +1`, chainUrl(id, 'join', pool.nos[0]), '#1DB446'), btn('secondary', `${pre}取消報名`, chainUrl(id, 'cancel'))]),
+      row([
+        btn('secondary', `${pre}帶朋友 / 修改`, chainUrl(id)),
+        ...(calendarUrl(c, id) ? [btn('secondary', '📆 加入行事曆', calendarUrl(c, id))] : []),
+      ]),
+    ];
+  }
   return [
     // 一鍵接龍：開報名頁後自動幫自己報這面場（1 人、沿用上次的 DUPR），不用填表
     {
@@ -430,7 +477,7 @@ function chainHeadRows(c, courts) {
 }
 
 function buildChainFlex(c, id, members) {
-  const courts = courtNos(c).map((no) => courtData(c, no, members));
+  const courts = courtsFor(c, members);
   const alt = courts.map((cd) => `${cd.no}號 ${cd.total}/${cd.size}`).join('、');
   return {
     type: 'flex',
@@ -478,7 +525,7 @@ function pickPartner(all, id, c) {
 
 // list：[{ id, c }]，依日期排好
 function buildWeekFlex(list, members) {
-  const parts = list.map(({ id, c }) => ({ id, c, courts: courtNos(c).map((no) => courtData(c, no, members)) }));
+  const parts = list.map(({ id, c }) => ({ id, c, courts: courtsFor(c, members) }));
   const alt = parts.map(({ c, courts }) => `${whenText(c)} ${courts.map((cd) => `${cd.no}號 ${cd.total}/${cd.size}`).join('、')}`).join('｜');
   const perDay = Math.floor(FLEX_MAX_ROWS / parts.length);
   const blocks = parts.map(({ id, c, courts }, i) => ({
@@ -672,8 +719,9 @@ function renderChain() {
   const size = courtSize(chain);
   if (!nos.includes(selCourt)) selCourt = (me && nos.includes(me.court) ? me.court : null) || nos.find((no) => myEntry(no)) || nos[0];
 
+  const pooled = isPooled(chain);
   const courts = Object.fromEntries(nos.map((no) => [no, courtData(chain, no, roster)]));
-  const cd = courts[selCourt];
+  const cd = pooled ? poolData(chain, roster) : courts[selCourt];
 
   // 標題
   $('cKicker').textContent = kickerOf(chain);
@@ -683,15 +731,15 @@ function renderChain() {
   $('cNote').hidden = !chain.note;
 
   // 場地卡片
-  $('courtCards').replaceChildren(...nos.map((no) => {
-    const c = courts[no];
+  $('courtCards').replaceChildren(...(pooled ? [''] : nos).map((no) => {
+    const c = pooled ? cd : courts[no];
     const left = el('span', 'left',
       c.left > 0 && !c.waitlist.length ? `單次剩 ${c.left} 位` : c.waitlist.length ? `已額滿・候補 ${c.waitlist.length} 組` : '已額滿・可候補');
     left.classList.add(c.left > 0 && !c.waitlist.length ? 'ok' : 'wait');
-    const b = el('button', no === selCourt ? 'on' : '',
-      el('span', 't', `${no}號場｜${c.name}`), el('span', 'lv', `建議程度 ${c.level}`), left);
+    const b = el('button', pooled || no === selCourt ? 'on' : '',
+      el('span', 't', `${c.no}號場｜${c.name}`), el('span', 'lv', `建議程度 ${c.level}`), left);
     b.type = 'button';
-    b.addEventListener('click', () => { selCourt = no; setStatus(''); renderChain(); });
+    if (!pooled) b.addEventListener('click', () => { selCourt = no; setStatus(''); renderChain(); });
     return b;
   }));
   $('courtDesc').textContent = `${cd.icon} ${cd.desc}`;
@@ -701,10 +749,12 @@ function renderChain() {
   // 單次報名狀態（兩面場可以各報一筆）
   const singleLines = nos.filter((no) => myEntry(no)).map((no) => {
     const key = entryKey(no);
-    const ci = courts[no].confirmed.findIndex((e) => e.uid === key);
-    const wi = courts[no].waitlist.findIndex((e) => e.uid === key);
+    const src = pooled ? cd : courts[no];
+    const ci = src.confirmed.findIndex((e) => e.uid === key);
+    const wi = src.waitlist.findIndex((e) => e.uid === key);
     const who = myEntry(no).self === false ? '你幫朋友報的' : '你';
-    return ci >= 0 ? `${who} ${no}號場 單次正取第 ${ci + 1} 組 ✅` : `${who} ${no}號場 候補第 ${wi + 1} 組，有人取消會自動遞補`;
+    const where = pooled ? '' : ` ${no}號場`;
+    return ci >= 0 ? `${who}${where} 單次正取第 ${ci + 1} 組 ✅` : `${who}${where} 候補第 ${wi + 1} 組，有人取消會自動遞補`;
   });
   const lines = [...singleLines];
   if (me) {
@@ -744,7 +794,7 @@ function renderChain() {
   };
   const attending = cd.members.filter((m) => !m.leave);
   const checkedCount = [...attending, ...cd.confirmed].filter((p) => chain.checkins?.[p.uid]).length;
-  $('listTitle').textContent = `${selCourt}號場名單`;
+  $('listTitle').textContent = `${pooled ? cd.no : selCourt}號場名單`;
   $('listTotal').textContent = `共 ${cd.total}/${size} 人・已簽到 ${checkedCount}/${attending.length + cd.confirmed.length}`;
   $('memberHead').textContent = cd.members.length ? `會員保留 ${cd.active}/${cd.members.length}` : '會員保留（尚未設定）';
   $('memberRows').replaceChildren(...cd.members.map((m, i) => {
@@ -787,6 +837,20 @@ function formFromEntries() {
     for (let i = 0; i < (e?.guests || 0); i++) {
       f.friends.push({ name: names[i] === '朋友' ? '' : names[i] || '', dupr: fd[i] ? String(fd[i]) : '', court: no });
     }
+  }
+  if (isPooled(chain)) {
+    // 共用接龍：自己和朋友都放在同一面場（home），送出時合成一筆
+    const home = homeCourt(chain, roster);
+    const anySelf = nos.some((no) => f.self[no]);
+    for (const no of nos) f.self[no] = false;
+    f.self[home] = anySelf;
+    f.friends.forEach((fr) => { fr.court = home; });
+    f.home = home;
+    if (linkCourt && rosterLoaded) {
+      if (!mine.length && !myMember()) f.self[home] = true;
+      linkCourt = null;
+    }
+    return f;
   }
   // 從歡迎卡片的場地按鈕進來、還沒報名：先幫忙勾好那面場（會員名單要先載入，免得把會員自己的場也勾上）
   if (linkCourt && rosterLoaded) {
@@ -835,6 +899,10 @@ function previewPlacement() {
     else entries[key] = { ...d, ts: ex ? ex.ts : Number.MAX_SAFE_INTEGER }; // 新報名排最後
   }
   const sim = { ...chain, entries };
+  if (isPooled(chain)) {
+    const pool = poolData(sim, roster);
+    return Object.fromEntries(nos.map((no) => [no, pool.confirmed.some((e) => e.uid === entryKey(no)) ? '正取' : '候補']));
+  }
   return Object.fromEntries(nos.map((no) => {
     const cd = courtData(sim, no, roster);
     return [no, cd.confirmed.some((e) => e.uid === entryKey(no)) ? '正取' : '候補'];
@@ -864,9 +932,12 @@ function renderSignupForm() {
   const nos = courtNos(chain);
   const selfRow = el('div', 'srow', el('span', 'who', `${profile.displayName}（你）`),
     duprInput(form.dupr, (v) => { form.dupr = v; }),
-    el('div', 'seg', ...nos.map((no) => (me?.court === no
-      ? segButton(`${no}號 會員`, false, () => {}, true)
-      : segButton(`${no}號`, form.self[no], () => { form.self[no] = !form.self[no]; renderSignupForm(); })))));
+    el('div', 'seg', ...(form.home
+      ? [me ? segButton('會員已保留', false, () => {}, true)
+        : segButton('我要打', form.self[form.home], () => { form.self[form.home] = !form.self[form.home]; renderSignupForm(); })]
+      : nos.map((no) => (me?.court === no
+        ? segButton(`${no}號 會員`, false, () => {}, true)
+        : segButton(`${no}號`, form.self[no], () => { form.self[no] = !form.self[no]; renderSignupForm(); }))))));
 
   const friendRows = form.friends.map((f, i) => {
     const input = el('input', 'who');
@@ -879,7 +950,7 @@ function renderSignupForm() {
     del.setAttribute('aria-label', '移除這位朋友');
     del.addEventListener('click', () => { form.friends.splice(i, 1); renderSignupForm(); });
     return el('div', 'srow', input, duprInput(f.dupr, (v) => { f.dupr = v; }),
-      el('div', 'seg', ...nos.map((no) => segButton(`${no}號`, f.court === no, () => { f.court = no; renderSignupForm(); }))),
+      ...(form.home ? [] : [el('div', 'seg', ...nos.map((no) => segButton(`${no}號`, f.court === no, () => { f.court = no; renderSignupForm(); })))]),
       del);
   });
   $('signupRows').replaceChildren(selfRow, ...friendRows);
@@ -929,7 +1000,7 @@ function renderSignupSummary() {
   const lines = nos.map((no) => {
     const n = (form.self[no] ? 1 : 0) + form.friends.filter((f) => f.court === no).length;
     heads += n;
-    return n ? `${no}號場 ${n} 人 → ${place[no]}` : null;
+    return n ? `${form.home ? '報名' : `${no}號場`} ${n} 人 → ${place[no]}` : null;
   }).filter(Boolean);
   const how = form.pay === 'linepay' ? 'LINE Pay 付款' : '現場付現金';
   lines.push(heads ? `單次 ${price} 元 × ${heads} 人 = ${price * heads} 元（${how}）` : '請點選自己或朋友要打的場地');
@@ -982,7 +1053,7 @@ async function reportPaid() {
 
 function addFriend() {
   if (form.friends.length >= MAX_GUESTS) return;
-  form.friends.push({ name: '', court: selCourt });
+  form.friends.push({ name: '', court: form.home || selCourt });
   renderSignupForm();
   document.querySelector('#signupRows .srow:last-child input')?.focus();
 }
@@ -994,8 +1065,7 @@ function setBusy(on) {
 
 // 正取名單的指紋：每面場「未請假的會員 + 單次正取」是誰。只改同行人數、進候補都不會改變它
 function confirmedSig(c, members) {
-  return courtNos(c).map((no) => {
-    const cd = courtData(c, no, members);
+  return courtsFor(c, members).map((cd) => {
     return [...cd.members.filter((m) => !m.leave).map((m) => m.uid), '|', ...cd.confirmed.map((e) => e.uid)].join(',');
   }).join('#');
 }
@@ -1064,7 +1134,8 @@ async function join() {
     setStatus('報名內容沒有變動');
     return;
   }
-  if (removing && !confirm('有一面場的報名會被取消，取消後重新報名會排到最後。確定送出嗎？')) return;
+  const removingAll = Object.values(changes).every((v) => v === null);
+  if (removing && (!form.home || removingAll) && !confirm(form.home ? '你的報名會被取消，取消後重新報名會排到最後。確定送出嗎？' : '有一面場的報名會被取消，取消後重新報名會排到最後。確定送出嗎？')) return;
   await writeMyEntries(changes, `已${done.join('、')}`);
 }
 
@@ -1180,6 +1251,13 @@ async function runPendingAction() {
 // 從名單卡「取消 3.0+」這類按鈕開啟：只取消那面場的報名；是那面場的會員就請假
 let cancelCourt = null;
 async function cancelOneCourt(no) {
+  if (isPooled(chain)) { // 共用接龍沒有分場取消：取消全部報名，會員就請假
+    const me = myMember();
+    if (courtNos(chain).some((x) => myEntry(x))) await cancel();
+    else if (me && !chain.leaves?.[me.key]) await toggleLeave();
+    else setStatus(me ? '你本次已經請假了' : '你目前沒有報名這一場，不需要取消');
+    return;
+  }
   if (!courtNos(chain).includes(no)) {
     setStatus('找不到這面場地');
     return;
@@ -1200,6 +1278,19 @@ async function cancelOneCourt(no) {
 let joinCourt = null;
 async function quickJoin(no) {
   const nos = courtNos(chain);
+  if (isPooled(chain)) {
+    const me = myMember();
+    if (me) {
+      if (chain.leaves?.[me.key]) await toggleLeave();
+      else setStatus('你是會員，本次已保留名額，不用再接龍');
+      return;
+    }
+    if (nos.some((x) => myEntry(x))) {
+      setStatus('你已經接龍了，要帶朋友或修改請用下方報名表');
+      return;
+    }
+    no = homeCourt(chain, roster);
+  }
   if (!nos.includes(no)) {
     setStatus('找不到這面場地，請在下方選場地報名');
     return;
@@ -1219,7 +1310,7 @@ async function quickJoin(no) {
   const e = { name: profile.displayName.slice(0, 50), guests: 0, court: no, pay: 'cash', ts: serverTimestamp() };
   const d = parseDupr(loadMyDupr());
   if (d) e.dupr = d;
-  await writeMyEntries({ [entryKey(no)]: e }, `已接龍 ${no}號場`);
+  await writeMyEntries({ [entryKey(no)]: e }, isPooled(chain) ? '已接龍' : `已接龍 ${no}號場`);
   if (!$('status').textContent.startsWith('失敗') && liff.isInClient()) setTimeout(() => liff.closeWindow(), 1500);
 }
 
