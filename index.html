@@ -392,7 +392,11 @@
     <!-- 團主管理：發布公告、審核會員申請、移除會員 -->
     <section id="reviewView" hidden>
         <h1 style="margin-top:20px">團主管理</h1>
-        <div class="h2" style="margin-top:8px">公告欄</div>
+        <div class="h2" style="margin-top:8px">場次設定</div>
+        <div class="muted" style="font-size:14px">改每場的名稱、時段、收費、地點和兩面場程度，也可以一次改多場。要用團主的 Google 帳號登入才能存檔，會用外部瀏覽器（Chrome 或 Safari）打開。</div>
+        <button id="adminOpenBtn" class="secondary" type="button">進入場次後台</button>
+
+        <div class="h2" style="margin-top:28px">公告欄</div>
         <div class="muted" style="font-size:14px">發布後所有人打開網站都會立刻看到；置頂的公告會一直排在最上面。</div>
         <label for="noticeText" id="noticeFormLabel">新公告</label>
         <textarea id="noticeText" rows="4" maxlength="500" placeholder="例如：本週日下雨照常打，室內場地不受影響"></textarea>
@@ -437,6 +441,6 @@
 </script>
 <script src="https://static.line-scdn.net/liff/edge/2/sdk.js"></script>
 <!-- 改版時把 v 加一（index.js 裡 import sheet.js 的 v 也要一起改），避免 LINE 瀏覽器用到快取的舊程式 -->
-<script type="module" src="index.js?v=38"></script>
+<script type="module" src="index.js?v=39"></script>
 </body>
 </html>

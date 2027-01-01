@@ -1731,10 +1731,18 @@ function bindEvents() {
   $('applyBtn').addEventListener('click', applyMembership);
   $('cancelApplyBtn').addEventListener('click', cancelApplication);
   $('quitMemberBtn').addEventListener('click', quitMembership);
+  $('adminOpenBtn').addEventListener('click', openAdmin);
   $('noticeSaveBtn').addEventListener('click', saveNotice);
   $('noticeCancelEditBtn').addEventListener('click', resetNoticeForm);
   $('noticeText').addEventListener('input', renderNoticeForm);
   $('noticeMoreBtn').addEventListener('click', () => { noticeExpanded = !noticeExpanded; renderNoticeBoard(); });
+}
+
+// 場次後台：Google 不讓 LINE 內建瀏覽器登入，在 LINE 裡打開時改用外部瀏覽器
+function openAdmin() {
+  const url = new URL('admin.html', location.href).href;
+  if (liff.isInClient()) liff.openWindow({ url, external: true });
+  else window.open(url, '_blank', 'noopener');
 }
 
 // 後台（admin.html）存的場次設定：讀不到（逾時、網路）就回 null，維持用試算表
